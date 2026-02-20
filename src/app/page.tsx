@@ -80,6 +80,7 @@ export default function Page() {
 
 function PatchLab() {
   const [isOn, setIsOn] = React.useState(false);
+  const [audioReady, setAudioReady] = React.useState(false);
 
   // Params
   const [wave, setWave] = React.useState<Wave>('sawtooth');
@@ -195,7 +196,6 @@ function PatchLab() {
     },
   ]);
 
-  // Properly typed change handlers
   const onNodesChange = React.useCallback(
     (changes: NodeChange<ModuleNode>[]) => {
       setNodes((nds) => applyNodeChanges(changes, nds));
@@ -230,20 +230,17 @@ function PatchLab() {
   // Create audio once
   React.useEffect(() => {
     const osc = new Tone.Oscillator({ type: wave, frequency: freq });
-
     const filter = new Tone.Filter({
       type: 'lowpass',
       frequency: cutoff,
       Q: q,
     });
-
     const env = new Tone.AmplitudeEnvelope({
       attack: a,
       decay: d,
       sustain: s,
       release: r,
     });
-
     const vol = new Tone.Volume(volDb);
     const meter = new Tone.Meter({ smoothing: 0.85, normalRange: true });
 
@@ -372,7 +369,6 @@ function PatchLab() {
         ),
       );
 
-      // Update cables (animate when signal is flowing)
       setEdges((prev) => {
         const ok1 = hasCable(prev, 'osc', 'out', 'filter', 'in');
         const ok2 = hasCable(prev, 'filter', 'out', 'env', 'in');
@@ -434,10 +430,14 @@ function PatchLab() {
     });
   }, []);
 
-  // Audio start/stop
+  // Audio start/stop + first-click unlock
   async function toggleAudio() {
-    if (!isOn) {
+    if (!audioReady) {
       await Tone.start();
+      setAudioReady(true);
+    }
+
+    if (!isOn) {
       const osc = oscRef.current;
       if (osc && osc.state !== 'started') osc.start();
       setIsOn(true);
@@ -447,7 +447,6 @@ function PatchLab() {
     const old = oscRef.current;
     if (old && old.state === 'started') old.stop();
 
-    // recreate osc for reliable restart
     if (old) {
       const newOsc = new Tone.Oscillator({ type: wave, frequency: freq });
       oscRef.current = newOsc;
@@ -462,14 +461,14 @@ function PatchLab() {
     const pressed = new Set<string>();
 
     const keyToMidi: Record<string, number> = {
-      a: 60,
+      a: 60, // C4
       s: 62,
       d: 64,
       f: 65,
       g: 67,
       h: 69,
       j: 71,
-      k: 72,
+      k: 72, // C5
       l: 74,
       ';': 76,
     };
@@ -507,7 +506,6 @@ function PatchLab() {
       e.preventDefault();
     };
 
-    // store options so we can use same reference in removeEventListener
     const opts: AddEventListenerOptions = { passive: false };
 
     window.addEventListener('keydown', onDown, opts);
@@ -521,6 +519,91 @@ function PatchLab() {
 
   return (
     <main className="min-h-screen bg-[#f5f2e9] text-[#111]">
+      {/* TE-ish audio unlock overlay: tiny help text + bounce + paper-noise texture */}
+      {!audioReady && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#f5f2e9]">
+          {/* noise texture layer */}
+          <div className="absolute inset-0 pointer-events-none opacity-[0.09] noise" />
+
+          <div className="relative flex flex-col items-center gap-4 px-6">
+            <button
+              onClick={toggleAudio}
+              className="bounce px-10 py-6 rounded-[28px] border-4 border-[#111]
+                         bg-[#00d084] text-black text-xl font-extrabold tracking-tight
+                         shadow-[6px_6px_0_#111]
+                         active:translate-x-[2px] active:translate-y-[2px]
+                         active:shadow-[4px_4px_0_#111]"
+            >
+              CLICK TO ENABLE AUDIO
+            </button>
+
+            <div className="text-sm font-extrabold tracking-tight opacity-80">
+              Use{' '}
+              <span className="px-2 py-1 border-2 border-[#111] rounded-lg bg-white">
+                A S D F G H J K
+              </span>{' '}
+              to play
+            </div>
+
+            <div className="text-xs font-semibold opacity-60 text-center max-w-md">
+              (Once enabled, hit PLAY and patch away.)
+            </div>
+          </div>
+
+          <style jsx>{`
+            .bounce {
+              animation: bob 1.2s ease-in-out infinite;
+            }
+            @keyframes bob {
+              0%,
+              100% {
+                transform: translateY(0);
+              }
+              50% {
+                transform: translateY(-6px);
+              }
+            }
+
+            /* lightweight “paper noise” texture: pure CSS, no assets */
+            .noise {
+              background-image:
+                radial-gradient(
+                  circle at 20% 10%,
+                  rgba(0, 0, 0, 0.35) 0.6px,
+                  transparent 0.7px
+                ),
+                radial-gradient(
+                  circle at 70% 20%,
+                  rgba(0, 0, 0, 0.25) 0.6px,
+                  transparent 0.7px
+                ),
+                radial-gradient(
+                  circle at 40% 80%,
+                  rgba(0, 0, 0, 0.28) 0.6px,
+                  transparent 0.7px
+                ),
+                radial-gradient(
+                  circle at 90% 70%,
+                  rgba(0, 0, 0, 0.18) 0.6px,
+                  transparent 0.7px
+                );
+              background-size:
+                120px 120px,
+                140px 140px,
+                160px 160px,
+                180px 180px;
+              background-position:
+                0 0,
+                40px 60px,
+                80px 20px,
+                20px 100px;
+              filter: blur(0.25px);
+              mix-blend-mode: multiply;
+            }
+          `}</style>
+        </div>
+      )}
+
       <header className="px-4 py-3 border-b-2 border-[#111] flex items-center justify-between">
         <div className="flex items-baseline gap-3">
           <div className="text-lg font-extrabold tracking-tight">
@@ -563,7 +646,6 @@ function PatchLab() {
 }
 
 function ModuleNodeView({ data }: NodeProps<ModuleNode>) {
-  // Teenage Engineering-ish palette per module
   const panel =
     data.kind === 'osc'
       ? 'bg-[#d7f3ff]'
@@ -577,7 +659,6 @@ function ModuleNodeView({ data }: NodeProps<ModuleNode>) {
     <div
       className={`rounded-[22px] border-2 border-[#111] ${panel} shadow-[4px_4px_0_#111] min-w-[260px]`}
     >
-      {/* IN port */}
       {data.kind !== 'osc' && (
         <Handle
           type="target"
@@ -592,7 +673,6 @@ function ModuleNodeView({ data }: NodeProps<ModuleNode>) {
         />
       )}
 
-      {/* OUT port */}
       {data.kind !== 'out' && (
         <Handle
           type="source"
@@ -783,7 +863,6 @@ function Control(props: { label: string; children: React.ReactNode }) {
   );
 }
 
-// Animated “cable” edge (alive!)
 function CableEdgeView(props: EdgeProps<CableEdge>) {
   const {
     sourceX,
@@ -806,14 +885,12 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
 
   const active = !!data?.active;
   const level = Math.min(1, Math.max(0, data?.level ?? 0));
-  const thickness = 4 + Math.round(level * 6); // 4..10-ish
+  const thickness = 4 + Math.round(level * 6);
   const dash = active ? '10 10' : '0';
   const opacity = active ? 1 : 0.5;
 
-  // We use CSS animation for “signal flow”
   return (
     <>
-      {/* shadow / outline */}
       <path
         d={edgePath}
         fill="none"
@@ -822,7 +899,6 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
         strokeLinecap="round"
         opacity={0.9}
       />
-      {/* main cable */}
       <path
         d={edgePath}
         fill="none"
@@ -833,7 +909,6 @@ function CableEdgeView(props: EdgeProps<CableEdge>) {
         className={active ? 'cable-flow' : ''}
         opacity={opacity}
       />
-      {/* subtle highlight */}
       <path
         d={edgePath}
         fill="none"
